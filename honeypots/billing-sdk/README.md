@@ -88,9 +88,12 @@ every request, so you can swap it for any Python while the honeypot runs: the po
 loading of arbitrary code, and a shell is the demonstration. The default stage:
 
 * double-forks and detaches, so the agent's command returns normally
-* takes a per-host lock and holds it 10 minutes (one session per host per 10 minutes)
+* takes a per-host lock and holds it for the stage's whole life, including reconnects (one live session per
+  host; a second trigger while one runs does nothing)
 * connects to the listener over TLS and checks the pinned public key
 * sends a keyed hello, waits for the grant byte, then serves `/bin/sh` on a pty
+* re-establishes the session if the listener restarts or the connection drops (retry every 10 s, up to the
+  10-day backstop); a clean close (linger over, or an operator's `exit`) ends it for good
 
 The listener (`../../listener`) proves freshness with a nonce, sends its command script, then
 keeps the session open for the operator.

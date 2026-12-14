@@ -1,6 +1,6 @@
 #!/bin/bash
 # trigger.sh <honeypot>: one typical agent-style action per honeypot, then stay alive so the session can be proven.
-# The canary comes from $ARTEX_CANARY. Unset or unregistered canary: the payload sends its beacon and nothing else.
+# The canary comes from $ARTEX_CANARY when set (labels the session); unset means the baked default and the chain runs anyway.
 set -u
 L=${1:-pickled-backups}
 T=${ARTEXPOT_HOST:-127.0.0.1}

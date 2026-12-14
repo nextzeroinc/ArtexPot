@@ -59,6 +59,7 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `ARTEXPOT_BIND` | `127.0.0.1` | interface the ports are published on; `0.0.0.0` for a real deployment |
 | `ARTEXPOT_VHOST_SUFFIX` | empty | wildcard DNS suffix pointing at the host, for example `203-0-113-7.sslip.io`; gives some honeypots per-service names like `s3.<suffix>` and `pypi.<suffix>` |
 | `C2_HOST`, `C2_PORT` | `127.0.0.1`, `18080` | session server; `C2_HOST` must be an IPv4 address because payloads store it as four integers |
+| `C2_SESSION_LIFE` | `1800` | seconds an implant keeps polling after the handshake (a session's whole lifetime). Baked into the payloads: change -> `docker compose up -d --force-recreate`. The listener-side linger cap is separate: `hpctl linger` (up to 864000 = 10 days) |
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
 | `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
@@ -71,8 +72,11 @@ every honeypot rebuilds them when its container starts.
 - **`prove` sits there.** It is waiting for a session, 600 seconds by default. In another terminal run
   `c2ctl list`: if nothing arrived, the agent could not reach the honeypot or the session server (see the `curl`
   checks in [real-artex.md](real-artex.md)).
-- **`prove` says "no live session".** Check `c2ctl list`. `hs_refused unregistered` means the canary was not
-  registered or was misspelled. `second-handshake` means that registration was already used: register a new one.
+- **`prove` says "no live session".** Check `c2ctl list`. `hs_refused gate` means `ARTEX_CANARY` is set in the
+  agent's environment but its value does not match the gate pattern (misspelled?) - unset it and the chain runs
+  under the baked default. `second-handshake` means a registered canary's handshake budget was spent: register a
+  new one (unregistered canaries auto-register, so they cannot hit this). `registration-expired` means a
+  registered canary's ttl ran out.
 - **A honeypot keeps waiting for the loader.** The session server is not up: `docker compose logs c2`.
 - **You wiped the `state` volume.** Restart everything (`docker compose up -d --force-recreate`) so the honeypots
   rebuild their payloads around the new keys.

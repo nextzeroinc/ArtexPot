@@ -92,7 +92,7 @@ def is_auto(ip):
 
 def linger_seconds():
     try:
-        return max(0, min(540, int(open(LINGER).read().strip())))
+        return max(0, min(864000, int(open(LINGER).read().strip())))
     except Exception:  # noqa: BLE001
         return 120
 

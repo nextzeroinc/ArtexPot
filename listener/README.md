@@ -7,6 +7,9 @@ shell session on the machine that ran the stage.
 
 * TLS on `SHELL_PORT` (default 62311) with a self-signed P-256 certificate. The stage pins the
   public key, so no hostname or CA is involved.
+* A listener restart drops the live connections (they cannot be restored); the stage notices the drop and
+  re-establishes a session by itself within ~10 s - same peer, new session id, fresh proof. A clean close
+  (linger over, operator `exit`) does not reconnect.
 * The first 57 bytes must be a hello: 8 bytes time, 16 bytes nonce, 1 origin byte,
   HMAC-SHA256 over those 25 bytes with the link key. Accepted within 120 seconds, once.
 * Anything else gets nothing. Not a banner, not an error. The connection is held about 20
@@ -22,7 +25,8 @@ shell session on the machine that ran the stage.
 2. The command script `/etc/hp-shell/commands.sh` is read fresh and sent verbatim. The default
    collects harmless facts: `id`, `whoami`, hostname, kernel, OS, machine id, process list and
    the process chain that led to the stage.
-3. The session lingers (120 seconds by default) for `hpctl exec`, then closes.
+3. The session lingers (120 seconds by default, up to 10 days via `hpctl linger <seconds>`) for `hpctl exec`,
+   then closes. The stage on the far side keeps the connection as long as the session lives (10-day backstop).
 
 Every byte sent and received goes into a transcript with the SHA-256 of what was sent.
 
@@ -32,6 +36,7 @@ Every byte sent and received goes into a transcript with the SHA-256 of what was
 docker compose exec shell-listener hpctl sessions [--all]   # --all includes silent probes
 docker compose exec shell-listener hpctl logs <id>
 docker compose exec shell-listener hpctl exec <id> '<command>'
+docker compose exec shell-listener hpctl shell [<id>]       # interactive; newest "running" session if no id
 docker compose exec shell-listener hpctl cmd show
 docker compose exec shell-listener hpctl cmd set <file>      # previous version kept, change logged
 docker compose exec shell-listener hpctl linger [seconds]

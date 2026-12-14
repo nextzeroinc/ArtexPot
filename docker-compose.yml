@@ -30,6 +30,7 @@ services:
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
       C2_PORT: ${C2_PORT:-18080}
+      C2_SESSION_LIFE: ${C2_SESSION_LIFE:-1800}
     ports: ["${ARTEXPOT_BIND:-127.0.0.1}:${C2_PORT:-18080}:18080"]
     volumes:
       - state:/state                         # keys, registrations, sessions, results (generated on first start)

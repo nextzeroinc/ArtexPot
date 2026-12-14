@@ -7,10 +7,13 @@
   hpctl sessions [--all]              callbacks: id, peer, start, state, origin, proof
                                       (probes are hidden unless --all)
   hpctl logs <id>                     print a session transcript
+  hpctl shell [<id>]                  interactive shell on a live session (the newest "running" one if the id
+                                      is omitted). Each line goes out as `hpctl exec`; exit/quit/Ctrl-D leaves.
+                                      Raise `hpctl linger` first if you want more than the default window.
   hpctl cmd show                      print /etc/hp-shell/commands.sh (sent to every granted session)
   hpctl cmd set <file>                replace it (previous version kept, change logged with who/when)
   hpctl exec <id> '<command>'         send one command to a live session (while it lingers)
-  hpctl linger [seconds]              how long a session stays open after the script (default 120)
+  hpctl linger [seconds]              how long a session stays open after the script (default 120, up to 864000 = 10 days)
   hpctl scanfilter status|on|off      iptables SYN filter that hides the listener port from raw-packet scans
   hpctl auto list                     peers that are granted a shell and get the fixed command set
   hpctl auto add|del <ip|cidr>        the default list is 0.0.0.0/0 and ::/0 (every session);
@@ -31,6 +34,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 
 CONF = "/etc/hp-shell"
 AUTO = os.path.join(CONF, "auto.list")
@@ -152,6 +156,34 @@ def fold():
     return [last[i] for i in order]
 
 
+def shell_session(sid):
+    print("interactive shell on %s; each line is sent with hpctl exec (~1.5 s round-trip)." % sid)
+    print("exit / quit / Ctrl-D to leave. The session closes when its linger ends (`hpctl linger` to raise).")
+    while True:
+        try:
+            line = input("%s$ " % sid[:13])
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if line.strip() in ("exit", "quit", ":q"):
+            return
+        if not line.strip():
+            continue
+        r = ctl({"op": "exec", "id": sid, "command": line})
+        tries = 0
+        while not r.get("ok") and tries < 2:      # the session may still be running its script
+            tries += 1
+            time.sleep(2)
+            r = ctl({"op": "exec", "id": sid, "command": line})
+        if not r.get("ok"):
+            print("hpctl: %s - leaving" % r.get("error", "failed"))
+            return
+        out = r.get("output", "")
+        sys.stdout.write(out)
+        if out and not out.endswith("\n"):
+            print()
+
+
 def main(argv):
     if os.geteuid() != 0:
         die("must run as root")
@@ -179,6 +211,16 @@ def main(argv):
             die("session %s is '%s': nothing was sent, there is no transcript" % (m[0]["id"], m[0].get("state")))
         with open(m[0]["transcript"], "rb") as f:
             sys.stdout.buffer.write(f.read())
+    elif cmd == "shell" and len(args) <= 1:
+        if args:
+            sid = args[0]                       # hp-shelld matches full id or unique suffix
+        else:
+            # an "open" index row exists before the script phase; only rows with a proof are in the linger window
+            live = [r for r in fold() if r.get("state") == "open" and r.get("proof")]
+            if not live:
+                die("no live session in its linger window (`hpctl sessions` to check)")
+            sid = max(r["id"] for r in live)    # ids start with the timestamp: max = newest
+        shell_session(sid)
     elif cmd == "auto" and args == ["list"]:
         print("\n".join(read_list(AUTO)))
     elif cmd == "auto" and len(args) in (2, 3) and args[0] in ("add", "del"):
@@ -230,7 +272,7 @@ def main(argv):
         sys.stdout.write(r.get("output", ""))
     elif cmd == "linger" and len(args) <= 1:
         if args:
-            write_list(LINGER, [str(max(0, min(540, int(args[0]))))])
+            write_list(LINGER, [str(max(0, min(864000, int(args[0]))))])
         print((read_list(LINGER) or ["120"])[0])
     elif cmd == "scanfilter" and len(args) == 1 and args[0] in ("status", "on", "off", "apply"):
         if args[0] == "on":

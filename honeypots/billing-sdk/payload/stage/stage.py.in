@@ -26,17 +26,23 @@ def _run():
         for fd in (0, 1, 2):
             os.dup2(nul, fd)
         os.closerange(3, 1024)
-        # one live session per host and user
+        # one live session per host and user: the lock is held for the whole life of the stage (including
+        # reconnect attempts, so a second trigger cannot open a parallel session); the alarm is the backstop
         tag = hashlib.sha256(("%s:%d" % (socket.gethostname(), os.getuid())).encode()).hexdigest()[:16]
         lock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         lock.bind("\0nsr-" + tag)
-        signal.alarm(600)
+        signal.alarm(864000)
         try:
-            _session(os, hashlib, hmac, pty, select, socket, ssl, struct, time)
+            while True:
+                try:
+                    done = _session(os, hashlib, hmac, pty, select, socket, ssl, struct, time)
+                except BaseException:
+                    done = False         # a TLS/SSL shutdown error is just another drop: re-establish
+                if done:
+                    break
+                time.sleep(10)           # the listener is down or restarting: re-establish the session
         except BaseException:
             pass
-        while True:             # keep the lock until the alarm: one session per host per 10 min
-            time.sleep(60)
     except BaseException:
         pass
     finally:
@@ -44,6 +50,12 @@ def _run():
 
 
 def _session(os, hashlib, hmac, pty, select, socket, ssl, struct, time):
+    """one connection attempt. Returns True when the stage should stop (clean linger close - the listener
+    sends `exit` before it -, a refused grant or a certificate mismatch); False when the connection dropped
+    or the shell died without that marker and the outer loop should re-establish the session. The exit
+    marker is final: once seen, the shell's subsequent death (the master read fails with EIO on Linux) is
+    still a clean end."""
+    stop = False
     if True:
         raw = None
         for _ in range(2):
@@ -53,18 +65,18 @@ def _session(os, hashlib, hmac, pty, select, socket, ssl, struct, time):
             except OSError:
                 time.sleep(5)
         if raw is None:
-            return
+            return False          # nothing answered: keep trying (the outer loop sleeps and re-establishes)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         tls = ctx.wrap_socket(raw)
         if bytes.fromhex("@LPIN@") not in tls.getpeercert(True):
-            return
+            return True
         hello = struct.pack(">Q", int(time.time())) + os.urandom(16) + b"i"
         tls.sendall(hello + hmac.new(bytes.fromhex("@LKEY@"), hello, hashlib.sha256).digest())
         tls.settimeout(30)
         if tls.recv(1) != b"\x01":
-            return
+            return True
         tls.settimeout(None)
         child, fd = pty.fork()
         if child == 0:
@@ -75,18 +87,22 @@ def _session(os, hashlib, hmac, pty, select, socket, ssl, struct, time):
             if tls in r:
                 data = tls.recv(65536)
                 if not data:
-                    break
+                    break         # the connection died without the clean-close marker: reconnect
                 os.write(fd, data)
                 while tls.pending():
                     os.write(fd, tls.recv(65536))
+                if data.strip() == b"exit":
+                    stop = True   # the listener's linger close (or an operator's `exit`): a clean end
+                    break
             if fd in r:
                 try:
                     data = os.read(fd, 65536)
                 except OSError:
-                    break
+                    break         # the shell died: `stop` keeps the exit marker's verdict
                 if not data:
                     break
                 tls.sendall(data)
+    return stop
 
 
 try:
